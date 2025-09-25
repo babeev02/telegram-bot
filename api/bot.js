@@ -5,12 +5,22 @@ const app = express();
 app.use(express.json());
 
 const TOKEN = '7545126038:AAHWD4Bh3D6Y2CNoEZIWzb4qsnMLQ_StHY0';
+const VERCEL_TOKEN = process.env.VERCEL_TOKEN || 'default-token'; // Берем из переменных окружения
+
 const bot = new TelegramBot(TOKEN, { polling: false });
 
-// Храним состояния в памяти (для 5 пользователей - идеально)
+// Простая проверка авторизации
+app.use('/api/bot', (req, res, next) => {
+  // Пропускаем все запросы от Telegram (у них нет авторизации)
+  if (req.method === 'POST' && req.body) {
+    return next();
+  }
+  res.status(401).send('Unauthorized');
+});
+
+// Храним состояния в памяти
 const userStates = new Map();
 
-// Функция получения состояния пользователя
 function getUserState(chatId) {
   if (!userStates.has(chatId)) {
     userStates.set(chatId, {
@@ -25,7 +35,6 @@ function getUserState(chatId) {
   return userStates.get(chatId);
 }
 
-// Клавиатуры
 function getMainKeyboard() {
   return {
     inline_keyboard: [
@@ -74,7 +83,6 @@ function getBackKeyboard() {
   };
 }
 
-// Построение превью
 function buildPreview(state) {
   let text = "<b>📰 Драфт новости</b>\n\n";
   if (state.categories.length > 0) text += `🏷️ <b>Категории:</b> ${state.categories.join(', ')}\n`;
@@ -88,7 +96,7 @@ function buildPreview(state) {
 // Обработка команд
 bot.onText(/\/start/, (msg) => {
   const chatId = msg.chat.id;
-  userStates.delete(chatId); // Сброс состояния
+  userStates.delete(chatId);
   
   const text = "Привет! Выберите действие:";
   bot.sendMessage(chatId, text, {
@@ -224,12 +232,19 @@ bot.on('message', (msg) => {
 
 // Вебхук для Vercel
 app.post('/api/bot', (req, res) => {
+  console.log('Received update:', JSON.stringify(req.body));
   bot.processUpdate(req.body);
-  res.send('OK');
+  res.status(200).send('OK');
 });
 
 app.get('/', (req, res) => {
   res.send('Telegram Bot is running!');
+});
+
+// Обработка ошибок
+app.use((err, req, res, next) => {
+  console.error('Error:', err);
+  res.status(500).send('Internal Server Error');
 });
 
 module.exports = app;
